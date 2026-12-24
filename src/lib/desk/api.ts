@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql, withTransaction } from "@/lib/db";
 import { t } from "@/lib/i18n";
 import { isLang } from "@/lib/i18n";
 import {
@@ -113,7 +114,6 @@ function ruleFor(message: string): "ruleAuth" | "ruleNet" | "rulePermit" | "rule
 }
 
 async function db() {
-  const { getSql } = await import("@/lib/db");
   return getSql();
 }
 
@@ -569,17 +569,31 @@ export const deleteAccount = createServerFn({ method: "POST" })
   .validator((input: { id: string; accepted: boolean; drop: boolean }) => input)
   .handler(async ({ context, data }) => {
     if (!data.accepted) bad("mustConsent");
-    const sql = await db();
-    const rows = await sql<Record<string, unknown>>`
-      select balance_cents, edit_ok, control_ok from js_account where id = ${data.id} and user_id = ${context.userId}
-    `;
-    const row = rows[0];
-    if (!row) bad("fieldRequired");
-    if (!flag(row.edit_ok)) bad("needEdit");
-    const balance = num(row.balance_cents);
-    if (balance > 0 && !flag(row.control_ok)) bad("needControl");
-    if (balance > 0 && !data.drop) bad("balanceDrop");
-    await sql`delete from js_account where id = ${data.id} and user_id = ${context.userId}`;
+    await withTransaction(async (sql) => {
+      const rows = await sql<Record<string, unknown>>`
+        select id, name, currency, balance_cents, edit_ok, control_ok
+        from js_account
+        where id = ${data.id} and user_id = ${context.userId}
+        for update
+      `;
+      const row = rows[0];
+      if (!row) bad("fieldRequired");
+      if (!flag(row.edit_ok)) bad("needEdit");
+      const balance = num(row.balance_cents);
+      if (balance > 0 && !flag(row.control_ok)) bad("needControl");
+      if (balance > 0 && !data.drop) bad("balanceDrop");
+      if (balance > 0 && data.drop) {
+        await sql`
+          insert into js_txn (id, user_id, from_id, to_id, from_name, to_name, amount_cents, currency, memo)
+          values (
+            ${crypto.randomUUID()}, ${context.userId}, ${data.id}, ${"dropped"},
+            ${text(row.name)}, ${"Dropped"}, ${balance}, ${text(row.currency)},
+            ${"Funds dropped on account removal"}
+          )
+        `;
+      }
+      await sql`delete from js_account where id = ${data.id} and user_id = ${context.userId}`;
+    });
   });
 
 export const transfer = createServerFn({ method: "POST" })
@@ -593,56 +607,51 @@ export const transfer = createServerFn({ method: "POST" })
     if (data.fromId === data.toId) bad("sameAccount");
     const amount = parseCents(data.amount ?? "", false);
     const memo = clip(data.memo ?? "", 140);
-    const sql = await db();
-    const rows = await sql<Record<string, unknown>>`
-      select id, name, currency, balance_cents, control_ok
-      from js_account
-      where user_id = ${context.userId} and id in (${data.fromId}, ${data.toId})
-    `;
-    const from = rows.find((row) => text(row.id) === data.fromId);
-    const to = rows.find((row) => text(row.id) === data.toId);
-    if (!from || !to) bad("fieldRequired");
-    if (!flag(from.control_ok) || !flag(to.control_ok)) bad("needControl");
-    if (text(from.currency) !== text(to.currency)) bad("currencyMismatch");
-    const caps = await sql<Record<string, unknown>>`
-      select per_cap_cents, day_cap_cents from js_profile where user_id = ${context.userId}
-    `;
-    const per = storedCap(caps[0]?.per_cap_cents, PER_DEFAULT_CENTS, PER_CEILING_CENTS);
-    const day = storedCap(caps[0]?.day_cap_cents, DAY_DEFAULT_CENTS, DAY_CEILING_CENTS);
-    if (amount > per) bad("overCap");
-    const spent = await sql<Record<string, unknown>>`
-      select coalesce(sum(amount_cents), 0)::int as cents
-      from js_txn
-      where user_id = ${context.userId}
-        and currency = ${text(from.currency)}
-        and created_at >= date_trunc('day', now())
-    `;
-    if (num(spent[0]?.cents) + amount > day) bad("overDay");
-    const moved = await sql`
-      update js_account set balance_cents = balance_cents - ${amount}
-      where id = ${data.fromId} and user_id = ${context.userId} and balance_cents >= ${amount}
-      returning id
-    `;
-    if (!moved.length) bad("insufficient");
-    const credited = await sql`
-      update js_account set balance_cents = balance_cents + ${amount}
-      where id = ${data.toId} and user_id = ${context.userId}
-      returning id
-    `;
-    if (!credited.length) {
+    await withTransaction(async (sql) => {
+      // Lock both rows in a consistent order to avoid deadlocks
+      const ids = [data.fromId, data.toId].sort();
+      const rows = await sql<Record<string, unknown>>`
+        select id, name, currency, balance_cents, control_ok
+        from js_account
+        where user_id = ${context.userId} and id in (${ids[0]}, ${ids[1]})
+        for update
+      `;
+      const from = rows.find((row) => text(row.id) === data.fromId);
+      const to = rows.find((row) => text(row.id) === data.toId);
+      if (!from || !to) bad("fieldRequired");
+      if (!flag(from.control_ok) || !flag(to.control_ok)) bad("needControl");
+      if (text(from.currency) !== text(to.currency)) bad("currencyMismatch");
+      const caps = await sql<Record<string, unknown>>`
+        select per_cap_cents, day_cap_cents from js_profile where user_id = ${context.userId}
+      `;
+      const per = storedCap(caps[0]?.per_cap_cents, PER_DEFAULT_CENTS, PER_CEILING_CENTS);
+      const day = storedCap(caps[0]?.day_cap_cents, DAY_DEFAULT_CENTS, DAY_CEILING_CENTS);
+      if (amount > per) bad("overCap");
+      const spent = await sql<Record<string, unknown>>`
+        select coalesce(sum(amount_cents), 0)::int as cents
+        from js_txn
+        where user_id = ${context.userId}
+          and currency = ${text(from.currency)}
+          and created_at >= date_trunc('day', now())
+      `;
+      if (num(spent[0]?.cents) + amount > day) bad("overDay");
+      if (num(from.balance_cents) < amount) bad("insufficient");
       await sql`
-        update js_account set balance_cents = balance_cents + ${amount}
+        update js_account set balance_cents = balance_cents - ${amount}
         where id = ${data.fromId} and user_id = ${context.userId}
       `;
-      bad("fieldRequired");
-    }
-    await sql`
-      insert into js_txn (id, user_id, from_id, to_id, from_name, to_name, amount_cents, currency, memo)
-      values (
-        ${crypto.randomUUID()}, ${context.userId}, ${data.fromId}, ${data.toId},
-        ${text(from.name)}, ${text(to.name)}, ${amount}, ${text(from.currency)}, ${memo}
-      )
-    `;
+      await sql`
+        update js_account set balance_cents = balance_cents + ${amount}
+        where id = ${data.toId} and user_id = ${context.userId}
+      `;
+      await sql`
+        insert into js_txn (id, user_id, from_id, to_id, from_name, to_name, amount_cents, currency, memo)
+        values (
+          ${crypto.randomUUID()}, ${context.userId}, ${data.fromId}, ${data.toId},
+          ${text(from.name)}, ${text(to.name)}, ${amount}, ${text(from.currency)}, ${memo}
+        )
+      `;
+    });
   });
 
 export const addMail = createServerFn({ method: "POST" })
