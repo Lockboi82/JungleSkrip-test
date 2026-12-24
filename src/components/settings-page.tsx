@@ -4,6 +4,7 @@ import { useDesk, useT } from "@/lib/desk/store";
 import { LANGS } from "@/lib/i18n";
 import { APP_VERSION } from "@/lib/version";
 import { Consent, Note, PageHead, useAct } from "./bits";
+import { InstallApp } from "./install-app";
 
 export function SettingsPage() {
   const bundle = useDesk((s) => s.bundle);
@@ -100,6 +101,42 @@ export function SettingsPage() {
         </select>
       </section>
       <section className="card grid gap-3">
+        <h2 className="display text-2xl">{tr("a11yTitle")}</h2>
+        <p className="text-sm text-muted">{tr("textSize")}</p>
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ["md", "textMd"],
+              ["lg", "textLg"],
+              ["xl", "textXl"],
+            ] as const
+          ).map(([id, key]) => (
+            <button
+              key={id}
+              type="button"
+              className={profile.textScale === id ? "btn btn-primary" : "btn"}
+              onClick={() => void act.run(() => updateProfile({ data: { textScale: id } }))}
+            >
+              {tr(key)}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className={profile.highContrast ? "btn btn-primary" : "btn"}
+          onClick={() => void act.run(() => updateProfile({ data: { highContrast: !profile.highContrast } }))}
+        >
+          {tr("contrastOn")}
+        </button>
+        <button
+          type="button"
+          className={profile.reduceMotion ? "btn btn-primary" : "btn"}
+          onClick={() => void act.run(() => updateProfile({ data: { reduceMotion: !profile.reduceMotion } }))}
+        >
+          {tr("motionOn")}
+        </button>
+      </section>
+      <section className="card grid gap-3">
         <h2 className="display text-2xl">{tr("appearance")}</h2>
         <p className="text-sm text-muted">{tr("themeLabel")}</p>
         <div className="flex flex-wrap gap-2">
@@ -173,8 +210,8 @@ export function SettingsPage() {
           </button>
         </div>
       </section>
+      <InstallApp tr={tr} />
       <section className="card grid gap-2 text-sm text-muted">
-        <p>{tr("installNote")}</p>
         <p>{tr("githubNote")}</p>
         <p>
           {tr("version")} {APP_VERSION}

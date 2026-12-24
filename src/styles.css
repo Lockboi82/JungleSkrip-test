@@ -134,6 +134,43 @@ p {
   outline-offset: 2px;
 }
 
+html[data-text="lg"] {
+  font-size: 112.5%;
+}
+
+html[data-text="xl"] {
+  font-size: 125%;
+}
+
+html[data-contrast="high"] {
+  --js-fg: #ffffff;
+  --js-muted: #f3efe4;
+  --js-line: #ffffff;
+}
+
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] *::before,
+html[data-motion="reduce"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+.skip-link {
+  position: absolute;
+  z-index: 50;
+  inset-inline-start: 1rem;
+  top: 1rem;
+}
+
+.skip-link:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 @layer base {
   button:not(:disabled),
   [role="button"]:not(:disabled) {

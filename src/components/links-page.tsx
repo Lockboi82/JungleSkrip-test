@@ -3,6 +3,7 @@ import { addConnector, deleteConnector, setConnectorPermit } from "@/lib/desk/ap
 import { useDesk, useT } from "@/lib/desk/store";
 import type { Category, Permit } from "@/lib/desk/types";
 import { Consent, Field, Note, PageHead, ScopeFields, useAct } from "./bits";
+import { PaySignIn, SignInBar } from "./live";
 
 const CATS: { id: Category; key: "categoryMail" | "categoryBank" | "categoryChat" | "categorySub" }[] = [
   { id: "mail", key: "categoryMail" },
@@ -23,6 +24,8 @@ export function LinksPage() {
   return (
     <div className="grid gap-4">
       <PageHead title={tr("linksTitle")} lead={tr("linksLead")} />
+      <PaySignIn />
+      <SignInBar />
       <form
         className="card grid gap-3"
         onSubmit={(event) => {

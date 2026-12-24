@@ -2,6 +2,15 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { t } from "@/lib/i18n";
 import { isLang } from "@/lib/i18n";
+import {
+  CAP_MIN_CENTS,
+  DAY_CEILING_CENTS,
+  DAY_DEFAULT_CENTS,
+  looksSecret,
+  PER_CEILING_CENTS,
+  PER_DEFAULT_CENTS,
+  type TextScale,
+} from "./limits";
 import type {
   Account,
   AccountKind,
@@ -118,11 +127,18 @@ async function ensure(userId: string) {
   await sql`
     insert into js_agent (id, user_id, name, instructions, builtin, active)
     select ${`${userId}::skrip`}, ${userId}, ${"Skrip"},
-      ${"You are Skrip, the built-in repair agent for JungleSkrip. Explain the failure in plain language and give one next step inside this desk. You do not operate banks, inboxes, or other companies' apps."},
+      ${"You are Skrip, the built-in repair agent for JungleSkrip. Explain the failure in plain language and give one next step inside this desk. You do not operate banks, inboxes, or other companies' apps. You do not move real money."},
       true, true
     where not exists (
       select 1 from js_agent where user_id = ${userId} and builtin = true
     )
+  `;
+  await sql`
+    insert into js_connector (id, user_id, platform, category, note, read_ok, edit_ok, control_ok, sample)
+    values
+      (${`${userId}::desk-mail`}, ${userId}, ${"Desk mailbox"}, ${"mail"}, ${"Copies you type. No inbox sign-in."}, true, true, false, false),
+      (${`${userId}::desk-chat`}, ${userId}, ${"Desk messages"}, ${"chat"}, ${"Kept on this desk. No chat-app sign-in."}, true, true, true, false)
+    on conflict (id) do nothing
   `;
   if (seeded) return;
 
@@ -186,6 +202,22 @@ async function ensure(userId: string) {
   await sql`update js_profile set seeded = true where user_id = ${userId}`;
 }
 
+function asScale(value: string): TextScale {
+  return value === "lg" || value === "xl" ? value : "md";
+}
+
+function storedCap(value: unknown, fallback: number, ceiling: number): number {
+  const n = Math.round(num(value));
+  if (n < CAP_MIN_CENTS || n > ceiling) return fallback;
+  return n;
+}
+
+function mustCap(value: number, ceiling: number): number {
+  const n = Math.round(value);
+  if (!Number.isInteger(n) || n < CAP_MIN_CENTS || n > ceiling) bad("capRange");
+  return n;
+}
+
 function mapProfile(row: Record<string, unknown>): Profile {
   return {
     language: isLang(text(row.language)) ? text(row.language) : "en",
@@ -194,6 +226,11 @@ function mapProfile(row: Record<string, unknown>): Profile {
     updateChecks: flag(row.update_checks),
     bugShare: flag(row.bug_share),
     agreementsOk: flag(row.agreements_ok),
+    perCapCents: storedCap(row.per_cap_cents, PER_DEFAULT_CENTS, PER_CEILING_CENTS),
+    dayCapCents: storedCap(row.day_cap_cents, DAY_DEFAULT_CENTS, DAY_CEILING_CENTS),
+    textScale: asScale(text(row.text_scale)),
+    highContrast: flag(row.high_contrast),
+    reduceMotion: flag(row.reduce_motion),
   };
 }
 
@@ -201,7 +238,8 @@ async function readBundle(userId: string): Promise<Bundle> {
   await ensure(userId);
   const sql = await db();
   const profiles = await sql<Record<string, unknown>>`
-    select language, theme, walkthrough_done, update_checks, bug_share, agreements_ok
+    select language, theme, walkthrough_done, update_checks, bug_share, agreements_ok,
+      per_cap_cents, day_cap_cents, text_scale, high_contrast, reduce_motion
     from js_profile where user_id = ${userId}
   `;
   const accountRows = await sql<Record<string, unknown>>`
@@ -239,6 +277,12 @@ async function readBundle(userId: string): Promise<Bundle> {
   const errorRows = await sql<Record<string, unknown>>`
     select id, message, context, diagnosis, shared, created_at::text as created_at
     from js_error where user_id = ${userId} order by created_at desc limit 40
+  `;
+  const spentRows = await sql<Record<string, unknown>>`
+    select currency, sum(amount_cents)::int as cents
+    from js_txn
+    where user_id = ${userId} and created_at >= date_trunc('day', now())
+    group by currency
   `;
 
   const connectors: Connector[] = connectorRows.map((row) => ({
@@ -350,6 +394,7 @@ async function readBundle(userId: string): Promise<Bundle> {
     messages,
     subs,
     txns,
+    spentToday: spentRows.map((row) => ({ currency: text(row.currency), cents: num(row.cents) })),
     agents,
     errors,
   };
@@ -383,10 +428,14 @@ export const updateProfile = createServerFn({ method: "POST" })
     const sql = await db();
     await ensure(context.userId);
     const current = await sql<Record<string, unknown>>`
-      select language, theme, walkthrough_done, update_checks, bug_share, agreements_ok
+      select language, theme, walkthrough_done, update_checks, bug_share, agreements_ok,
+        per_cap_cents, day_cap_cents, text_scale, high_contrast, reduce_motion
       from js_profile where user_id = ${context.userId}
     `;
     const prev = mapProfile(current[0] ?? {});
+    const perCapCents = data.perCapCents == null ? prev.perCapCents : mustCap(data.perCapCents, PER_CEILING_CENTS);
+    const dayCapCents = data.dayCapCents == null ? prev.dayCapCents : mustCap(data.dayCapCents, DAY_CEILING_CENTS);
+    if (perCapCents > dayCapCents) bad("capRange");
     const next: Profile = {
       language: data.language && isLang(data.language) ? data.language : prev.language,
       theme: data.theme ? asTheme(data.theme) : prev.theme,
@@ -394,6 +443,11 @@ export const updateProfile = createServerFn({ method: "POST" })
       updateChecks: typeof data.updateChecks === "boolean" ? data.updateChecks : prev.updateChecks,
       bugShare: typeof data.bugShare === "boolean" ? data.bugShare : prev.bugShare,
       agreementsOk: typeof data.agreementsOk === "boolean" ? data.agreementsOk : prev.agreementsOk,
+      perCapCents,
+      dayCapCents,
+      textScale: data.textScale === "md" || data.textScale === "lg" || data.textScale === "xl" ? data.textScale : prev.textScale,
+      highContrast: typeof data.highContrast === "boolean" ? data.highContrast : prev.highContrast,
+      reduceMotion: typeof data.reduceMotion === "boolean" ? data.reduceMotion : prev.reduceMotion,
     };
     await sql`
       update js_profile set
@@ -402,7 +456,12 @@ export const updateProfile = createServerFn({ method: "POST" })
         walkthrough_done = ${next.walkthroughDone},
         update_checks = ${next.updateChecks},
         bug_share = ${next.bugShare},
-        agreements_ok = ${next.agreementsOk}
+        agreements_ok = ${next.agreementsOk},
+        per_cap_cents = ${next.perCapCents},
+        day_cap_cents = ${next.dayCapCents},
+        text_scale = ${next.textScale},
+        high_contrast = ${next.highContrast},
+        reduce_motion = ${next.reduceMotion}
       where user_id = ${context.userId}
     `;
     return next;
@@ -416,6 +475,7 @@ export const addConnector = createServerFn({ method: "POST" })
     const platform = clip(data.platform ?? "", 48);
     const note = clip(data.note ?? "", 160);
     if (!platform) bad("fieldRequired");
+    if (looksSecret(`${platform}\n${note}`)) bad("noSecret");
     const category = asCat(data.category);
     const sql = await db();
     await sql`
@@ -544,6 +604,20 @@ export const transfer = createServerFn({ method: "POST" })
     if (!from || !to) bad("fieldRequired");
     if (!flag(from.control_ok) || !flag(to.control_ok)) bad("needControl");
     if (text(from.currency) !== text(to.currency)) bad("currencyMismatch");
+    const caps = await sql<Record<string, unknown>>`
+      select per_cap_cents, day_cap_cents from js_profile where user_id = ${context.userId}
+    `;
+    const per = storedCap(caps[0]?.per_cap_cents, PER_DEFAULT_CENTS, PER_CEILING_CENTS);
+    const day = storedCap(caps[0]?.day_cap_cents, DAY_DEFAULT_CENTS, DAY_CEILING_CENTS);
+    if (amount > per) bad("overCap");
+    const spent = await sql<Record<string, unknown>>`
+      select coalesce(sum(amount_cents), 0)::int as cents
+      from js_txn
+      where user_id = ${context.userId}
+        and currency = ${text(from.currency)}
+        and created_at >= date_trunc('day', now())
+    `;
+    if (num(spent[0]?.cents) + amount > day) bad("overDay");
     const moved = await sql`
       update js_account set balance_cents = balance_cents - ${amount}
       where id = ${data.fromId} and user_id = ${context.userId} and balance_cents >= ${amount}

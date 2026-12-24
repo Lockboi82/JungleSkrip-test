@@ -41,10 +41,14 @@ const TOUR: { title: Key; body: Key }[] = [
   { title: "walk6t", body: "walk6b" },
 ];
 
-function applyChrome(theme: string, lang: string) {
-  document.documentElement.dataset.theme = theme;
-  document.documentElement.lang = lang;
-  document.documentElement.dir = dirFor(lang);
+function applyChrome(profile: { theme: string; language: string; textScale: string; highContrast: boolean; reduceMotion: boolean }) {
+  const root = document.documentElement;
+  root.dataset.theme = profile.theme;
+  root.lang = profile.language;
+  root.dir = dirFor(profile.language);
+  root.dataset.text = profile.textScale || "md";
+  root.dataset.contrast = profile.highContrast ? "high" : "off";
+  root.dataset.motion = profile.reduceMotion ? "reduce" : "full";
 }
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -66,7 +70,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!bundle) return;
-    applyChrome(bundle.profile.theme, bundle.profile.language);
+    applyChrome(bundle.profile);
   }, [bundle]);
 
   useEffect(() => {
@@ -124,6 +128,9 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="min-h-screen">
+      <a className="skip-link btn btn-primary" href="#main">
+        {tr("skipMain")}
+      </a>
       <aside className="fixed inset-y-0 start-0 z-20 hidden w-60 flex-col border-e border-line bg-deep/95 p-4 md:flex">
         <Link to="/" className="mb-6 flex items-center gap-2">
           <Logo />
@@ -162,7 +169,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <UserButton />
           </div>
         </div>
-        <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-2 md:pb-10">
+        <main id="main" className="mx-auto w-full max-w-5xl px-4 pb-28 pt-2 md:pb-10">
           {sample ? <p className="card mb-4 text-sm text-muted">{tr("demoBanner")}</p> : null}
           {!bundle.profile.agreementsOk ? (
             <p className="card mb-4 text-sm">

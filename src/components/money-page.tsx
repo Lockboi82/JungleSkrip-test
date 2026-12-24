@@ -4,6 +4,7 @@ import { formatMoney, formatWhen } from "@/lib/desk/format";
 import { useDesk, useLang, useT } from "@/lib/desk/store";
 import type { AccountKind, Permit } from "@/lib/desk/types";
 import { Consent, Field, Note, PageHead, ScopeFields, useAct } from "./bits";
+import { LiveMoney, PaySignIn } from "./live";
 
 const EMPTY_SCOPES = { read: true, edit: true, control: true };
 
@@ -35,6 +36,8 @@ export function MoneyPage() {
   return (
     <div className="grid gap-4">
       <PageHead title={tr("moneyTitle")} lead={tr("moneyLead")} />
+      <PaySignIn />
+      <LiveMoney />
       <section className="grid gap-3">
         <h2 className="display text-2xl">{tr("accounts")}</h2>
         {bundle.accounts.length === 0 ? <p className="text-muted">{tr("emptyAccounts")}</p> : null}
@@ -49,12 +52,8 @@ export function MoneyPage() {
                 <p className="text-sm text-muted">
                   {tr(KIND_KEY[account.kind])}
                   {account.institution ? ` · ${account.institution}` : ""}
-                  {account.last4 ? ` · •••• ${account.last4}` : ""}
                 </p>
               </div>
-              <p className="text-2xl tabular-nums">
-                {account.balanceCents == null ? tr("hidden") : formatMoney(account.balanceCents, account.currency, lang)}
-              </p>
             </div>
             <ul className="mt-2 grid gap-1 text-sm text-muted">
               <li>

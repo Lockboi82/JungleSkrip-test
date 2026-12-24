@@ -1,3 +1,5 @@
+import type { TextScale } from "./limits";
+
 export type ThemeId = "army" | "space" | "matrix";
 export type AccountKind = "personal" | "business" | "card";
 export type Category = "mail" | "bank" | "chat" | "sub";
@@ -9,6 +11,11 @@ export type Profile = {
   updateChecks: boolean;
   bugShare: boolean;
   agreementsOk: boolean;
+  perCapCents: number;
+  dayCapCents: number;
+  textScale: TextScale;
+  highContrast: boolean;
+  reduceMotion: boolean;
 };
 
 export type Account = {
@@ -103,6 +110,11 @@ export type DeskError = {
   createdAt: string;
 };
 
+export type SpentToday = {
+  currency: string;
+  cents: number;
+};
+
 export type Bundle = {
   profile: Profile;
   accounts: Account[];
@@ -112,6 +124,7 @@ export type Bundle = {
   messages: ChatMessage[];
   subs: Subscription[];
   txns: Txn[];
+  spentToday: SpentToday[];
   agents: Agent[];
   errors: DeskError[];
 };

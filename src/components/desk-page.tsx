@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { formatMoney } from "@/lib/desk/format";
 import { useDesk, useLang, useT } from "@/lib/desk/store";
 import { PageHead } from "./bits";
+import { WalletDesk } from "./live";
 
 export function DeskPage() {
   const bundle = useDesk((s) => s.bundle);
@@ -9,18 +10,29 @@ export function DeskPage() {
   const lang = useLang();
   if (!bundle) return null;
   const totals = new Map<string, number>();
-  for (const account of bundle.accounts) {
-    if (account.balanceCents == null) continue;
-    totals.set(account.currency, (totals.get(account.currency) ?? 0) + account.balanceCents);
+  for (const txn of bundle.txns) {
+    totals.set(txn.currency, (totals.get(txn.currency) ?? 0) + txn.amountCents);
   }
   const agent = bundle.agents.find((item) => item.active);
   return (
     <div className="grid gap-4">
       <PageHead title={tr("deskTitle")} lead={tr("deskLead")} />
+      <div className="flex flex-wrap gap-2">
+        <Link to="/mail" className="btn btn-primary">
+          {tr("liveOpenMail")}
+        </Link>
+        <Link to="/money" className="btn btn-primary">
+          {tr("liveMoveTitle")}
+        </Link>
+        <Link to="/legal" className="btn">
+          {tr("capTitle")}
+        </Link>
+      </div>
       <p className="text-sm text-muted">{tr("deskKicker")}</p>
+      <WalletDesk />
       <section className="grid gap-3 sm:grid-cols-3">
         <article className="card sm:col-span-1">
-          <h2 className="display text-xl">{tr("total")}</h2>
+          <h2 className="display text-xl">{tr("history")}</h2>
           <div className="mt-3 grid gap-1">
             {[...totals.entries()].map(([currency, cents]) => (
               <p key={currency} className="text-2xl tabular-nums">

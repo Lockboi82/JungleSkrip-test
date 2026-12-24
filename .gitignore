@@ -5,3 +5,6 @@ artifacts
 *.log
 .env
 .env.*
+Jungleattraction/
+.grok/
+.node_modules.lock

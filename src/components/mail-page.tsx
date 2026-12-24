@@ -3,6 +3,7 @@ import { addMail, deleteMail } from "@/lib/desk/api";
 import { formatWhen } from "@/lib/desk/format";
 import { useDesk, useLang, useT } from "@/lib/desk/store";
 import { Field, Note, PageHead, useAct } from "./bits";
+import { LiveMailList } from "./live";
 
 export function MailPage() {
   const bundle = useDesk((s) => s.bundle);
@@ -22,6 +23,7 @@ export function MailPage() {
   return (
     <div className="grid gap-4">
       <PageHead title={tr("mailTitle")} lead={tr("mailLead")} />
+      <LiveMailList />
       <div className="flex flex-wrap gap-2">
         <input className="field max-w-xs" value={q} placeholder={tr("search")} onChange={(e) => setQ(e.target.value)} aria-label={tr("search")} />
         <button type="button" className="btn btn-primary" onClick={() => setOpen((v) => !v)}>

@@ -102,7 +102,7 @@ export function ChatPage() {
                     <p className="text-xs text-muted">
                       {message.mine ? tr("you") : selected.peer} · {formatWhen(message.createdAt, lang)}
                     </p>
-                    <p className="mt-1 whitespace-pre-wrap">{message.body}</p>
+                    <p className="mt-1 whitespace-pre-wrap text-lg leading-relaxed">{message.body}</p>
                   </article>
                 ))
               : null}

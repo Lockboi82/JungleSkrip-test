@@ -4,6 +4,7 @@ import { GROK_PROVIDERS, authClient, authEnabled, signIn } from "@/lib/auth/clie
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { t, dirFor } from "@/lib/i18n";
 import { Logo, Wordmark } from "@/components/bits";
+import { InstallApp } from "@/components/install-app";
 
 export const Route = createFileRoute("/login")({
   head: () => ({ meta: [{ title: "Sign in · JungleSkrip" }] }),
@@ -78,6 +79,9 @@ function Login() {
         <p className="mt-4 max-w-md text-muted">{tr("oneLoginNote")}</p>
         <p className="mt-6 text-sm text-muted">{tr("copyright")}</p>
         <p className="text-sm text-muted">{tr("notABank")}</p>
+        <div className="mt-6">
+          <InstallApp tr={tr} />
+        </div>
       </section>
       <section className="card grid gap-3">
         <h1 className="display text-3xl">{tr("signInTitle")}</h1>
