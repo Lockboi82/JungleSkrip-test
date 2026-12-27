@@ -4,7 +4,7 @@ import type { Key } from "@/lib/i18n";
 import type { Permit } from "@/lib/desk/types";
 
 export function Logo({ size = 32 }: { size?: number }) {
-  return <img src="/favicon.svg" width={size} height={size} alt="" className="shrink-0" />;
+  return <img src="/logo.png" width={size} height={size} alt="" className="shrink-0 rounded-md" />;
 }
 
 export function Wordmark({ className = "" }: { className?: string }) {
